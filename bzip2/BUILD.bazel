@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(
+    name = "bzip2",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std", "//bz_layout", "//bz_crc", "//bz_runs", "//bz_prefix", "//bz_mtf"],
+)

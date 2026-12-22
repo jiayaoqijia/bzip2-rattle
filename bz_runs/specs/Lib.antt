@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌
+from native.List use get_or
+
+abbrev pub extend : ℕ → ℕ → Bool → ℕ → Option (ℕ × ℕ)
+extend total weight runB left =
+    let n = total + cond runB (weight + weight) weight in
+    cond (leb left 900000 && ltb 0 weight && leb n left) (Some (n, weight * 2)) None
+
+abbrev pub emit : ℕ → ℕ → ℕ → ℕ → Option (ℕ × ℕ × ℕ)
+emit last streak x left =
+    cond (ltb 4 streak) None
+      (cond (eqb streak 4)
+        (cond (leb x left) (Some (last, 0, x)) None)
+        (cond (ltb 0 left) (Some (x, cond (eqb last x) (streak + 1) 1, 1)) None))

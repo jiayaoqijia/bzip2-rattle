@@ -1,0 +1,12 @@
+Change	File	Original	Replacement	Open postcondition
+Drop the high-bit wrap from the combined checksum	bz_crc/src/lib.rt	* 2 + old / 2147483648)	* 2 + 0)	result ≡ specs.join old block
+Mistake the stream footer for another block	bz_layout/src/lib.rt	value == 0x177245385090 { 2 }	value == 0x177245385090 { 1 }	result ≡ specs.marker value
+Return the former front byte instead of the selected symbol	bz_mtf/src/lib.rt	let value = xs[i];	let value = xs[0];	(xs.new, result) ≡ specs.move xs.old i
+Treat the count byte as the repeated byte	bz_runs/src/lib.rt	return Some((last, 0, x as usize));	return Some((x, 0, x as usize));	result ≡ specs.emit last streak x left
+Return the first symbol for every code of a given length	bz_prefix/src/lib.rt	Some(base + (x - first))	Some(base)	result ≡ specs.index x first count base
+RLE2 counts RUNB as just one unit	bz_runs/src/lib.rt	if run_b { weight + weight }	if run_b { weight }	result ≡ specs.extend total weight run_b left
+Reject the last complete canonical Huffman level	bz_prefix/src/lib.rt	if first + count > bound	if first + count >= bound	result ≡ specs.level first count base bound
+Reject width twenty after a legal increment	bz_layout/src/lib.rt	else if width == 20	else if width >= 19	result ≡ specs.adjust width down
+Feed the incoming CRC byte into the wrong octet	bz_crc/src/lib.rt	(b as u32) * 16777216	(b as u32) * 65536	result ≡ specs.byte c b
+Disallow exact byte-ending bit fields	bz_prefix/src/lib.rt	width > 8 - skip	width >= 8 - skip	result ≡ specs.piece b skip width
+Keep one selector too few	bz_layout/src/lib.rt	declared > 18002 { 18002 }	declared > 18002 { 18001 }	result ≡ specs.stored declared

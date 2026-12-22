@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+fn bit(c: u32) -> u32
+    ensures { result ≡ specs.bit c }
+{
+    ((c % 2147483648) * 2) ^ (if c < 2147483648 { 0 } else { 0x04c11db7 })
+}
+
+fn nibble(c: u32) -> u32
+    ensures { result ≡ specs.nibble c }
+{ bit(bit(bit(bit(c)))) }
+
+/// Advance the raw high-bit-first register. Seed and complement outside.
+pub fn byte(c: u32, b: u8) -> u32
+    ensures { result ≡ specs.byte c b }
+{ nibble(nibble(c ^ ((b as u32) * 16777216))) }
+
+pub fn join(old: u32, block: u32) -> u32
+    ensures { result ≡ specs.join old block }
+{ ((old % 2147483648) * 2 + old / 2147483648) ^ block }

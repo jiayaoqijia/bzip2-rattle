@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌
+from native.List use get_or
+from Prim.Native.Nat use bit_xor
+
+-- The non-reflected register uses the high bit for the feedback decision.
+abbrev pub bit : ℕ → ℕ
+bit c = bit_xor ((c % 2147483648) * 2) (cond (ltb c 2147483648) 0 0x04c11db7)
+abbrev pub nibble : ℕ → ℕ
+nibble c = bit (bit (bit (bit c)))
+abbrev pub byte : ℕ → ℕ → ℕ
+byte c b = nibble (nibble (bit_xor c (b * 16777216)))
+abbrev pub join : ℕ → ℕ → ℕ
+join old block = bit_xor ((old % 2147483648) * 2 + old / 2147483648) block

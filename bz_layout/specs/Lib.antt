@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌
+from native.List use get_or
+
+abbrev pub capacity : ℕ → ℕ → ℕ → ℕ → Option ℕ
+capacity b z h level =
+    cond (eqb b 66 && eqb z 90 && eqb h 104 && leb 49 level && leb level 57)
+        (Some ((level - 48) * 100000)) None
+
+abbrev pub marker : ℕ → ℕ
+marker x = cond (eqb x 0x314159265359) 1 (cond (eqb x 0x177245385090) 2 0)
+
+abbrev pub dimensions : ℕ → ℕ → ℕ → Bool
+dimensions used trees selectors = ltb 0 used && leb used 256 && leb 2 trees &&
+    leb trees 6 && ltb 0 selectors && leb selectors 18002
+
+abbrev pub adjust : ℕ → Bool → Option ℕ
+adjust width down =
+    let next = cond down (width - 1) (width + 1) in
+    cond (ltb 0 width && leb width 20 && ltb 0 next && leb next 20) (Some next) None
+
+abbrev pub stored : ℕ → Option ℕ
+stored declared =
+    cond (ltb 0 declared && ltb declared 32768)
+         (Some (cond (leb declared 18002) declared 18002)) None

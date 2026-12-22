@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" role="img" aria-labelledby="name">
+  <title id="name">Three encoded blocks expand into a byte sequence</title>
+  <rect width="112" height="112" rx="20" fill="#102e39"/>
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path stroke="#84edca" d="M23 24h8m18 0h9m18 0h13"/>
+    <path stroke="#fbbe74" d="M56 40v24m-13-12 13 13 13-13"/>
+    <path stroke="#fff8ec" d="M21 84h70"/>
+  </g>
+</svg>

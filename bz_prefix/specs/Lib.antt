@@ -1,0 +1,20 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌
+from native.List use get_or
+
+abbrev pub piece : ℕ → ℕ → ℕ → Option ℕ
+piece b skip width = cond (ltb 0 width && leb (skip + width) 8)
+  (Some (b / (2 ^ (8 - skip - width)) % (2 ^ width))) None
+
+-- Unused prefixes at the end of one width have two children at the next.
+abbrev pub level : ℕ → ℕ → ℕ → ℕ → Option (ℕ × ℕ)
+level first count base bound =
+    cond (leb bound 1048576 && leb (first + count) bound && leb (base + count) 258)
+       (Some ((first + count) * 2, base + count)) None
+
+abbrev pub index : ℕ → ℕ → ℕ → ℕ → Option ℕ
+index x first count base =
+    cond (leb (base + count) 258 && leb first x && ltb x (first + count))
+       (Some (base + (x - first))) None

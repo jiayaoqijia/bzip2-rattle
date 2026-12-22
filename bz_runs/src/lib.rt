@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// One least-significant-first RUNA (one unit) or RUNB (two units).
+pub fn extend(total: usize, weight: usize, run_b: bool, left: usize) -> Option<(usize, usize)>
+    ensures exact { result ≡ specs.extend total weight run_b left }
+    ensures bounded { (r : _) → result ≡ Some r → (total < r.0) × (r.0 ≤ left) × (r.1 ≡ weight * 2) }
+{
+    if left > 900000 || weight == 0 || weight > left || total > left { return None; }
+    let n = total + if run_b { weight + weight } else { weight };
+    if n > left { None } else { Some((n, weight * 2)) }
+}
+
+/// After four equal literals the next byte encodes a count, even when zero.
+/// The result gives the output byte, new streak and expansion count.
+pub fn emit(last: u8, streak: u8, x: u8, left: usize) -> Option<(u8, u8, usize)>
+    ensures exact { result ≡ specs.emit last streak x left }
+    ensures bounded { (r : _) → result ≡ Some r → (r.1 ≤ 4) × (r.2 ≤ left) }
+{
+    if streak > 4 { return None; }
+    if streak == 4 {
+        if x as usize > left { return None; }
+        return Some((last, 0, x as usize));
+    }
+    if left == 0 { return None; }
+    Some((x, if x == last { streak + 1 } else { 1 }, 1))
+}

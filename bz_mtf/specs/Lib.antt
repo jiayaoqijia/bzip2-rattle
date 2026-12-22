@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌
+from native.List use get_or
+abbrev pub move : List ℕ → ℕ → List ℕ × Option ℕ
+move xs i =
+    let prefix = take (i + 1) xs in
+    let suffix = drop (i + 1) xs in
+    cond (ltb i (length xs))
+      (((drop i prefix ++ take i prefix) ++ suffix), Some (get_or xs i 0))
+      (xs, None)

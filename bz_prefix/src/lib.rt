@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// Extract a nonempty MSB-first slice within one byte.
+pub fn piece(b: u8, skip: u8, width: u8) -> Option<u64>
+    ensures { result ≡ specs.piece b skip width }
+{
+    if width == 0 || skip >= 8 || width > 8 - skip { return None; }
+    let unit = 1u64 << (8 - skip - width);
+    let radix = 1u64 << width;
+    Some((b as u64 / unit) % radix)
+}
+
+/// Step from a canonical Huffman level to its successor. Bound is two
+/// to the current code length. Base indexes the sorted symbol list.
+pub fn level(first: usize, count: usize, base: usize, bound: usize) -> Option<(usize, usize)>
+    ensures exact { result ≡ specs.level first count base bound }
+    ensures bounded { (r : _) → result ≡ Some r → (r.0 ≤ 2097152) × (r.1 ≤ 258) }
+{
+    if bound > 1048576 || first > bound || count > 258 || base > 258 { return None; }
+    if first + count > bound || base + count > 258 { return None; }
+    Some(((first + count) * 2, base + count))
+}
+
+pub fn index(x: usize, first: usize, count: usize, base: usize) -> Option<usize>
+    ensures exact { result ≡ specs.index x first count base }
+    ensures bound { (i : _) → result ≡ Some i → (base ≤ i) × (i < 258) }
+{
+    if count > 258 || base > 258 || base + count > 258 || x < first { return None; }
+    if x - first >= count { return None; }
+    Some(base + (x - first))
+}

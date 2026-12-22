@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-only
+use bzip2::{
+    read::{BzDecoder, MultiBzDecoder},
+    write::BzEncoder,
+    Compression,
+};
+use std::io::{self, Read, Write};
+
+fn blob(out: &mut impl Write, xs: &[u8]) {
+    out.write_all(&(xs.len() as u32).to_le_bytes()).unwrap();
+    out.write_all(xs).unwrap();
+}
+fn sample(out: &mut impl Write, xs: &[u8], level: u32) {
+    let mut e = BzEncoder::new(Vec::new(), Compression::new(level));
+    e.write_all(xs).unwrap();
+    let wire = e.finish().unwrap();
+    compare(out, xs, &wire);
+}
+fn compare(out: &mut impl Write, xs: &[u8], wire: &[u8]) {
+    let mut y = Vec::new();
+    BzDecoder::new(&wire[..]).read_to_end(&mut y).unwrap();
+    assert_eq!(xs, y);
+    let mut z = Vec::new();
+    MultiBzDecoder::new(wire.chain(wire))
+        .read_to_end(&mut z)
+        .unwrap();
+    assert_eq!(z, [xs, xs].concat());
+    blob(out, xs);
+    blob(out, wire);
+}
+// One-symbol alphabet. The two complete code trees have widths [1,2,2].
+// RUNA, EOB yields A. RUNA, RUNB, EOB yields AAAAA before the outer
+// count is decoded, so its fifth A adds 65 further copies.
+fn synthetic(out: &mut impl Write, count: usize, long: bool) {
+    let message = vec![b'A'; if long { 69 } else { 1 }];
+    let mut crc = u32::MAX;
+    for &b in &message {
+        crc ^= (b as u32) << 24;
+        for _ in 0..8 {
+            let hi = crc >> 31;
+            crc = (crc << 1) ^ (hi * 0x04c11db7);
+        }
+    }
+    let crc = !crc;
+    let run = if long { "01011" } else { "011" };
+    let mut bits = format!(
+        "{:032b}{:048b}{crc:032b}0{:024b}{:016b}{:016b}010{count:015b}{}{}{}{:048b}{crc:032b}",
+        u32::from_be_bytes(*b"BZh1"),
+        0x314159265359u64,
+        0,
+        0x0800,
+        0x4000,
+        "0".repeat(count),
+        "0000101000".repeat(2),
+        run,
+        0x177245385090u64
+    );
+    while bits.len() % 8 != 0 {
+        bits.push('0');
+    }
+    let wire: Vec<u8> = bits
+        .as_bytes()
+        .chunks_exact(8)
+        .map(|bs| bs.iter().fold(0, |a, &b| 2 * a + (b - b'0')))
+        .collect();
+    compare(out, &message, &wire);
+}
+
+fn main() {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let mut a = 0x97e4a2b6u32;
+    let random: Vec<_> = (0..230_000)
+        .map(|_| {
+            a = a.wrapping_mul(1664525).wrapping_add(1013904223);
+            (a >> 24) as u8
+        })
+        .collect();
+    for level in 1..=9 {
+        for n in [
+            0, 1, 2, 3, 4, 5, 7, 31, 49, 50, 51, 254, 255, 256, 257, 511, 1024, 4097,
+        ] {
+            sample(&mut out, &random[..n], level);
+            sample(&mut out, &vec![0x5a; n], level);
+        }
+        sample(&mut out, &(0..=255u8).collect::<Vec<_>>().repeat(4), level);
+        sample(&mut out, &b"abababac".repeat(640), level);
+        sample(&mut out, &vec![0; 260_000], level);
+    }
+    for n in [99980, 99981, 99982, 100000, 200001, 230000] {
+        sample(&mut out, &random[..n], 1);
+    }
+    for n in [1, 18002, 18003, 32767] {
+        synthetic(&mut out, n, false);
+    }
+    synthetic(&mut out, 1, true);
+    out.flush().unwrap();
+}
