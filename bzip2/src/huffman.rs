@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use super::{Error, Reader, Result};
+use super::{Bits, Error, Result};
 
+#[derive(Default)]
 struct Tree {
     first: [usize; 21],
     base: [usize; 21],
@@ -8,23 +9,9 @@ struct Tree {
     symbols: Vec<usize>,
 }
 impl Tree {
-    fn read(bits: &mut Reader<'_>, alphabet: usize) -> Result<Self> {
-        let mut width = bits.read(5)?;
-        if !(1..=20).contains(&width) {
-            return Err(Error::Format);
-        }
-        let mut lengths = Vec::with_capacity(alphabet);
-        let mut tree = Self {
-            first: [0; 21],
-            base: [0; 21],
-            count: [0; 21],
-            symbols: Vec::new(),
-        };
-        for _ in 0..alphabet {
-            while bits.read(1)? == 1 {
-                width = bz_layout::adjust(width, bits.read(1)? != 0).ok_or(Error::Format)?;
-            }
-            lengths.push(width);
+    fn build(lengths: &[usize]) -> Result<Self> {
+        let mut tree = Self::default();
+        for &width in lengths {
             tree.count[width] += 1;
         }
         let (mut first, mut base) = (0, 0);
@@ -39,86 +26,195 @@ impl Tree {
                 }
             }
         }
-        // This profile requires a complete prefix code.
+        // Only complete canonical codes are admitted.
         if first != 1 << 21 {
             return Err(Error::Format);
         }
         Ok(tree)
     }
-    fn symbol(&self, bits: &mut Reader<'_>) -> Result<usize> {
-        let mut code = 0;
-        for w in 1..=20 {
-            code = code * 2 + bits.read(1)?;
-            if let Some(i) = bz_prefix::index(code, self.first[w], self.count[w], self.base[w]) {
-                return self.symbols.get(i).copied().ok_or(Error::Format);
-            }
-        }
-        Err(Error::Format)
-    }
 }
 
-pub(super) fn column(bits: &mut Reader<'_>, cap: usize) -> Result<Vec<u8>> {
-    let groups = bits.read(16)?;
-    let mut stack = Vec::new();
-    for group in 0..16 {
-        if groups & (0x8000 >> group) == 0 {
-            continue;
-        }
-        let mask = bits.read(16)?;
-        for i in 0..16 {
-            if mask & (0x8000 >> i) != 0 {
-                stack.push((group * 16 + i) as u8);
-            }
-        }
-    }
-    let trees = bits.read(3)?;
-    let declared = bits.read(15)?;
-    let selectors = bz_layout::stored(declared).ok_or(Error::Format)?;
-    if !bz_layout::dimensions(stack.len(), trees, selectors) {
-        return Err(Error::Format);
-    }
-    let mut order: Vec<u8> = (0..trees as u8).collect();
-    let mut choices = Vec::with_capacity(selectors);
-    for pos in 0..declared {
-        let mut i = 0;
-        while bits.read(1)? != 0 {
-            i += 1;
-            if i >= trees {
-                return Err(Error::Format);
-            }
-        }
-        if pos < selectors {
-            choices.push(bz_mtf::promote(&mut order, i).ok_or(Error::Format)? as usize);
-        }
-    }
-    let mut codes = Vec::with_capacity(trees);
-    for _ in 0..trees {
-        codes.push(Tree::read(bits, stack.len() + 2)?);
-    }
-    let mut result = Vec::new();
-    let (mut run, mut unit) = (0, 1);
-    for choice in choices {
-        let tree = &codes[choice];
-        for _ in 0..50 {
-            let sym = tree.symbol(bits)?;
-            if sym <= 1 {
-                (run, unit) = bz_runs::extend(run, unit, sym == 1, cap - result.len())
+// Each phase consumes one fixed field, even if its bits span several calls.
+// A partially read field stays in Bits. A symbol may span many fields.
+#[derive(Clone, Copy, Default)]
+enum Phase {
+    #[default]
+    Groups,
+    Mask,
+    Trees,
+    Declared,
+    Unary,
+    Width,
+    Delta,
+    Sign,
+    Code,
+}
+
+#[derive(Default)]
+pub(super) struct Column {
+    phase: Phase,
+    groups: usize,
+    stack: Vec<u8>,
+    trees: usize,
+    declared: usize,
+    retain: usize,
+    rank: usize,
+    order: Vec<u8>,
+    choices: Vec<usize>,
+    lengths: Vec<usize>,
+    width: usize,
+    codes: Vec<Tree>,
+    ordinal: usize,
+    selector: usize,
+    code: usize,
+    depth: usize,
+    run: usize,
+    weight: usize,
+    data: Vec<u8>,
+}
+
+impl Column {
+    /// Keep run digits across selector changes and flush before EOB.
+    fn symbol(&mut self, sym: usize, cap: usize) -> Result<bool> {
+        if sym <= 1 {
+            (self.run, self.weight) =
+                bz_runs::extend(self.run, self.weight, sym == 1, cap - self.data.len())
                     .ok_or(Error::Format)?;
-                continue;
+            return Ok(false);
+        }
+        if self.run != 0 {
+            self.data.resize(self.data.len() + self.run, self.stack[0]);
+            self.run = 0;
+            self.weight = 1;
+        }
+        if sym == self.stack.len() + 1 {
+            return Ok(true);
+        }
+        if self.data.len() == cap {
+            return Err(Error::Format);
+        }
+        self.data
+            .push(bz_mtf::promote(&mut self.stack, sym - 1).ok_or(Error::Format)?);
+        Ok(false)
+    }
+
+    pub(super) fn poll(
+        &mut self,
+        bits: &mut Bits,
+        input: &[u8],
+        pos: &mut usize,
+        cap: usize,
+    ) -> Result<Option<Vec<u8>>> {
+        use Phase::*;
+        loop {
+            let n = match self.phase {
+                Groups | Mask => 16,
+                Trees => 3,
+                Declared => 15,
+                Width => 5,
+                _ => 1,
+            };
+            let Some(v) = bits.read(input, pos, n)? else {
+                return Ok(None);
+            };
+            match self.phase {
+                Groups => {
+                    self.groups = v;
+                    self.phase = if v == 0 { Trees } else { Mask };
+                }
+                Mask => {
+                    let group = (self.groups as u16).leading_zeros() as usize;
+                    self.groups &= !(0x8000 >> group);
+                    for i in 0..16 {
+                        if v & (0x8000 >> i) != 0 {
+                            self.stack.push((group * 16 + i) as u8);
+                        }
+                    }
+                    if self.groups == 0 {
+                        self.phase = Trees;
+                    }
+                }
+                Trees => {
+                    self.trees = v;
+                    self.phase = Declared;
+                }
+                Declared => {
+                    self.declared = v;
+                    self.retain = bz_layout::stored(v).ok_or(Error::Format)?;
+                    if !bz_layout::dimensions(self.stack.len(), self.trees, self.retain) {
+                        return Err(Error::Format);
+                    }
+                    self.order = (0..self.trees as u8).collect();
+                    self.choices.reserve_exact(self.retain);
+                    self.phase = Unary;
+                }
+                Unary => {
+                    self.rank =
+                        bz_steps::unary(self.rank, self.trees, v != 0).ok_or(Error::Format)?;
+                    if v == 0 {
+                        if self.choices.len() < self.retain {
+                            let i =
+                                bz_mtf::promote(&mut self.order, self.rank).ok_or(Error::Format)?;
+                            self.choices.push(i as usize);
+                        }
+                        self.rank = 0;
+                        self.declared -= 1;
+                        if self.declared == 0 {
+                            self.phase = Width;
+                        }
+                    }
+                }
+                Width => {
+                    if !(1..=20).contains(&v) {
+                        return Err(Error::Format);
+                    }
+                    self.width = v;
+                    self.phase = Delta;
+                }
+                Delta if v != 0 => self.phase = Sign,
+                Sign => {
+                    self.width = bz_layout::adjust(self.width, v != 0).ok_or(Error::Format)?;
+                    self.phase = Delta;
+                }
+                Delta => {
+                    self.lengths.push(self.width);
+                    if self.lengths.len() == self.stack.len() + 2 {
+                        self.codes.push(Tree::build(&self.lengths)?);
+                        self.lengths.clear();
+                        self.phase = if self.codes.len() == self.trees {
+                            self.weight = 1;
+                            self.selector =
+                                bz_steps::group(0, self.choices.len()).ok_or(Error::Format)?;
+                            Code
+                        } else {
+                            Width
+                        };
+                    }
+                }
+                Code => {
+                    self.depth += 1;
+                    self.code = self.code * 2 + v;
+                    let tree = &self.codes[self.choices[self.selector]];
+                    let w = self.depth;
+                    if let Some(i) =
+                        bz_prefix::index(self.code, tree.first[w], tree.count[w], tree.base[w])
+                    {
+                        let sym = *tree.symbols.get(i).ok_or(Error::Format)?;
+                        if self.symbol(sym, cap)? {
+                            return Ok(Some(std::mem::take(&mut self.data)));
+                        }
+                        self.code = 0;
+                        self.depth = 0;
+                        self.ordinal += 1;
+                        // Reject a missing selector before consuming any
+                        // part of the following symbol. EOB needs no successor.
+                        self.selector = bz_steps::group(self.ordinal, self.choices.len())
+                            .ok_or(Error::Format)?;
+                    } else if w == 20 {
+                        return Err(Error::Format);
+                    }
+                }
             }
-            if run > 0 {
-                result.resize(result.len() + run, stack[0]);
-                run = 0;
-                unit = 1;
-            }
-            if sym == stack.len() + 1 {
-                return Ok(result);
-            }
-            if result.len() == cap {
-                return Err(Error::Format);
-            }
-            result.push(bz_mtf::promote(&mut stack, sym - 1).ok_or(Error::Format)?);
         }
     }
-    Err(Error::Format)
 }

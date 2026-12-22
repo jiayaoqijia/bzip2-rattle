@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+use std::marker::Model;
+
+/// A block-local RLE1 decoder with an output budget shared across resets.
+#[derive(Drop)]
+pub struct Window {
+    left: usize,
+    pending: usize,
+    byte: u8,
+    streak: u8,
+}
+
+impl Model for Window {
+    ghost Value = { specs.State };
+    ghost Window = { λ left pending byte streak. (left, pending, byte, streak) };
+}
+
+impl Window {
+    pub fn new(limit: usize) -> Self
+        ensures { result ≡ (limit, 0, 0, 0) }
+    { Self { left: limit, pending: 0, byte: 0, streak: 0 } }
+
+    /// Remaining budget and number of copies still to write.
+    pub fn status(&self) -> (usize, usize)
+        ensures { result ≡ (self.now.0, self.now.1) }
+    { (self.left, self.pending) }
+
+    /// Account for the entire expansion before making its first byte visible.
+    pub fn offer(&mut self, x: u8) -> bool
+        ensures exact { (self.new, result) ≡ specs.offer self.old x }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+        ensures budget { self.new.0 ≡ self.old.0 }
+        ensures bounded { result ≡ true → (self.new.1 ≤ self.new.0) × (self.new.3 ≤ 4) }
+    {
+        if self.pending != 0 { return false; }
+        match bz_runs::emit(self.byte, self.streak, x, self.left) {
+            None => false,
+            Some((b, k, n)) => {
+                self.byte = b;
+                self.streak = k;
+                self.pending = n;
+                true
+            }
+        }
+    }
+
+    /// Fill only the available prefix, preserving the untouched suffix.
+    pub fn drain(&mut self, out: &mut [u8]) -> usize
+        ensures exact { (self.new, out.new, result) ≡ specs.drain self.old out.old }
+        ensures bound { result ≤ length out.old }
+        ensures budget { self.new.0 + result ≡ self.old.0 }
+        ensures copies { self.new.1 + result ≡ self.old.1 }
+    {
+        let n = if self.pending > self.left { 0 }
+            else if self.pending <= out.len() { self.pending }
+            else { out.len() };
+        out.split_at_mut(n).0.fill(self.byte);
+        self.left -= n;
+        self.pending -= n;
+        n
+    }
+
+    /// Reject a block with outstanding copies or a missing count byte.
+    pub fn finish(&mut self) -> bool
+        ensures exact { (self.new, result) ≡ specs.finish self.old }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+        ensures budget { self.new.0 ≡ self.old.0 }
+    {
+        if self.pending != 0 || self.streak >= 4 { return false; }
+        *self = Self::new(self.left);
+        true
+    }
+}

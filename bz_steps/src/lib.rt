@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// Bits taken from this octet, updated skip and missing field bits.
+/// A skip of eight in the result means the octet has been consumed.
+pub fn part(skip: u8, need: u8) -> Option<(u8, u8, u8)>
+    ensures exact { result ≡ specs.part skip need }
+    ensures progress { (r : _) → result ≡ Some r → (0 < r.0) × (skip + r.0 ≡ r.1) × (r.1 ≤ 8) × (r.0 + r.2 ≡ need) }
+{
+    if skip >= 8 || need == 0 || need > 48 { return None; }
+    let n = if 8 - skip <= need { 8 - skip } else { need };
+    Some((n, skip + n, need - n))
+}
+
+/// Zero-based selector slot for a coded symbol, including run digits and EOB.
+pub fn group(ordinal: usize, selectors: usize) -> Option<usize>
+    ensures exact { result ≡ specs.group ordinal selectors }
+    ensures valid { (i : _) → result ≡ Some i → (i < selectors) × (i * 50 ≤ ordinal) × (ordinal < i * 50 + 50) }
+{
+    if selectors > 18002 || ordinal >= selectors * 50 { return None; }
+    Some(ordinal / 50)
+}
+
+/// Update the unary selector rank for each bit, including discarded selectors.
+pub fn unary(rank: usize, trees: usize, one: bool) -> Option<usize>
+    ensures exact { result ≡ specs.unary rank trees one }
+    ensures valid { (r : _) → result ≡ Some r → r < trees }
+{
+    if trees < 2 || trees > 6 || rank >= trees { return None; }
+    if !one { return Some(rank); }
+    if rank + 1 == trees { None } else { Some(rank + 1) }
+}

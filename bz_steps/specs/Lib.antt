@@ -1,0 +1,24 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌
+from native.List use get_or
+
+-- Cursor within the current octet and the number of bits missing in a field.
+abbrev pub part : ℕ → ℕ → Option (ℕ × ℕ × ℕ)
+part skip need =
+    let n = cond (leb (8 - skip) need) (8 - skip) need in
+    cond (ltb skip 8 && ltb 0 need && leb need 48)
+         (Some (n, skip + n, need - n)) None
+
+-- The selector changes after every fifty coded symbols, including RUNA and RUNB.
+abbrev pub group : ℕ → ℕ → Option ℕ
+group ordinal selectors =
+    cond (leb selectors 18002 && ltb ordinal (selectors * 50))
+         (Some (ordinal / 50)) None
+
+-- A selector rank is unary. The terminating zero yields the current rank.
+abbrev pub unary : ℕ → ℕ → Bool → Option ℕ
+unary rank trees one =
+    let next = cond one (rank + 1) rank in
+    cond (leb 2 trees && leb trees 6 && ltb next trees) (Some next) None

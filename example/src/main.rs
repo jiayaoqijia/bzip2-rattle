@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use bzip2::{decode, decode_all, decode_prefix, Error};
+use bzip2::{decode, decode_all, decode_prefix, Decoder, Error, Status};
 fn main() {
     // A minimal one-symbol block generated in tests/oracle.
     let a = [
@@ -15,5 +15,29 @@ fn main() {
     assert_eq!(decode_all(&pair, 1), Err(Error::Limit));
     let both = decode_all(&pair, 2).unwrap();
     assert_eq!(both, b"AA");
+    let mut streaming = Decoder::new(2);
+    let mut result = Vec::new();
+    let mut unread = pair.as_slice();
+    for member in 0..2 {
+        if member == 1 {
+            assert!(streaming.next_member());
+        }
+        loop {
+            let mut byte = [0];
+            let size = unread.len().min(3);
+            let progress = streaming.step(&unread[..size], &mut byte, size == unread.len());
+            unread = &unread[progress.consumed..];
+            result.extend_from_slice(&byte[..progress.written]);
+            match progress.status {
+                Status::NeedInput | Status::NeedOutput => continue,
+                Status::MemberEnd => break,
+                Status::Failed(e) => panic!("discard this member: {e}"),
+            }
+        }
+        assert_eq!(streaming.member_in(), a.len());
+        assert_eq!(streaming.member_out(), 1);
+    }
+    assert_eq!(result, both);
+    assert!(unread.is_empty());
     println!("Decoded two members, {} bytes each on the wire", n);
 }

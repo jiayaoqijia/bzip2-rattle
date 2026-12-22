@@ -1,0 +1,9 @@
+Change	File	Original	Replacement	Open postcondition
+Drop residual higher field bits	bz_steps/src/lib.rt	Some((n, skip + n, need - n))	Some((n, skip + n, 0))	result ≡ specs.part skip need
+Switch tables one symbol late	bz_steps/src/lib.rt	Some(ordinal / 50)	Some(ordinal / 51)	result ≡ specs.group ordinal selectors
+Reset completed unary index	bz_steps/src/lib.rt	if !one { return Some(rank); }	if !one { return Some(0); }	result ≡ specs.unary rank trees one
+Write the RLE1 count as the repeated byte	bz_window/src/lib.rt	self.byte = b;	self.byte = x;	(self.new, result) ≡ specs.offer self.old x
+Overrun the available prefix by filling the suffix	bz_window/src/lib.rt	out.split_at_mut(n).0.fill(self.byte);	out.fill(self.byte);	(self.new, out.new, result) ≡ specs.drain self.old out.old
+Forget the remaining copies on a split run	bz_window/src/lib.rt	self.pending -= n;	self.pending = 0;	(self.new, out.new, result) ≡ specs.drain self.old out.old
+Accept a missing count byte	bz_window/src/lib.rt	self.streak >= 4	self.streak > 4	(self.new, result) ≡ specs.finish self.old
+Reset output budget to zero at the boundary	bz_window/src/lib.rt	*self = Self::new(self.left);	*self = Self::new(0);	(self.new, result) ≡ specs.finish self.old

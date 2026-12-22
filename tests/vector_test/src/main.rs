@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+mod streaming;
 use bzip2::{decode, decode_all, decode_prefix, Error};
 
 fn blob<'a>(input: &mut &'a [u8]) -> &'a [u8] {
@@ -114,6 +115,7 @@ fn boundaries(empty: &[u8], a: &[u8], many: &[u8]) {
 
 fn main() {
     records();
+    streaming::kernels();
     let file = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let mut input = file.as_slice();
     let mut cases = 0;
@@ -123,6 +125,8 @@ fn main() {
         let data = blob(&mut input);
         let wire = blob(&mut input);
         streams.push(wire);
+        streaming::compare(data, wire, &input[..6]);
+        input = &input[6..];
         let n = data.len();
         let result = decode(wire, n);
         assert_eq!(result.as_deref(), Ok(data), "record {cases} size {n}");
@@ -158,7 +162,8 @@ fn main() {
         }
         cases += 1;
     }
-    assert_eq!(cases, 362);
+    assert_eq!(cases, 364);
+    streaming::boundaries(streams[357], streams[361], streams[9], streams[363]);
     boundaries(streams[0], streams[357], streams[361]);
     // A malformed excess index must be rejected even outside the stored prefix.
     assert_eq!(
@@ -175,5 +180,10 @@ fn main() {
         Err(Error::Format)
     );
     println!("{cuts} truncated prefixes rejected");
+    println!(
+        "{} caller-buffer traces, {} buffered error comparisons",
+        3 * cases,
+        2 * cases
+    );
     println!("{cases} passed, 0 failed");
 }

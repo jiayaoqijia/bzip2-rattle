@@ -1,0 +1,29 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, Option, None, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌∷◌
+from native.List use get_or
+use Rattle.bz_runs.specs as runs
+from native.List use replicate
+
+-- Remaining output budget, copies waiting to be emitted, byte, streak.
+abbrev pub State : Type 0
+State = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub offer : State → ℕ → State × Bool
+offer s x = cond (eqb s.1 0)
+    (elim (runs.emit s.2 s.3 x s.0) [
+        | None ↦ (s, false)
+        | Some r ↦ ((s.0, r.2, r.0, r.1), true)
+    ]) (s, false)
+
+abbrev pub amount : State → ℕ → ℕ
+amount s room = cond (leb s.1 s.0) (cond (leb s.1 room) s.1 room) 0
+
+abbrev pub drain : State → List ℕ → State × List ℕ × ℕ
+drain s xs =
+    let n = amount s (length xs) in
+    ((s.0 - n, s.1 - n, s.2, s.3), replicate n s.2 ++ drop n xs, n)
+
+abbrev pub finish : State → State × Bool
+finish s = cond (eqb s.1 0 && ltb s.3 4) ((s.0, 0, 0, 0), true) (s, false)

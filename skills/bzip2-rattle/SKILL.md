@@ -13,8 +13,18 @@ members. Use the individual Rattle libraries for checked operations.
 Choose `decode` for a single member, `decode_all` for concatenation, or
 `decode_prefix` for framing. Pass a reviewed maximum output size. Handle
 every error and check the returned consumed length before advancing.
-Keep CPU and process memory limits independent. No encoder, legacy
-randomization or incremental reader is available.
+Keep CPU and process memory limits independent. No encoder or legacy
+randomization is available.
+
+For caller buffers use `Decoder::new(limit)` and `step(input, output, eof)`.
+Remove only the consumed input prefix. Keep output provisional until
+`MemberEnd`. For `NeedOutput` supply more room with the unread suffix.
+Set `eof` on the final slice and any remaining suffix. For `NeedInput`
+supply more bytes or signal EOF. On failure discard the member, including
+previously returned chunks. Call `next_member()` only at a successful end.
+It preserves the total budget. For blocking sources use `BzDecoder` over
+`BufRead` and read to EOF so late errors surface. See the
+[example](../../example/src/main.rs) and [stream tests](../../tests/vector_test/src/streaming.rs).
 
 Run the quickstart on x86-64 Linux. Require a successful `bazel build //...`
 and inspect the linked replay totals. Preserve all contracts. Report the
